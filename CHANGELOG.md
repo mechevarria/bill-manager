@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2](https://github.com/mechevarria/bill-manager/compare/v1.2.1...v1.2.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* build dependency fixes from buildabot ([3f9d03f](https://github.com/mechevarria/bill-manager/commit/3f9d03fb3c84cea107c365004bf0b5ca2a56b6dc))
+* viewport fix for responsive and prevent scrollbar creation ([78f1b6b](https://github.com/mechevarria/bill-manager/commit/78f1b6b0b09be88b9a8e620d744df96f7eb71376))
+
 ## [1.2.1](https://github.com/mechevarria/bill-manager/compare/v1.2.0...v1.2.1) (2026-11-19)
 
 
