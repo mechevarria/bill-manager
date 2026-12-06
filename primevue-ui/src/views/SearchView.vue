@@ -315,7 +315,7 @@ function amountClass(value: number | null | undefined, category: string): string
 }
 @media (max-width: 768px) {
   .search-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .filter-list {

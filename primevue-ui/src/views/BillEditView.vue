@@ -663,13 +663,13 @@ function fmt(value: number | null | undefined): string {
 <style scoped>
 .calc-row {
   display: grid;
-  grid-template-columns: 1fr 3fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   gap: 1rem;
   align-items: stretch;
 }
 @media (max-width: 768px) {
   .calc-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .summary-grid {
