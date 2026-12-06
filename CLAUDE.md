@@ -64,6 +64,7 @@ Every `DataTable` also has `striped-rows` (no `show-gridlines`). Owner-tinted ro
 - Mobile nav is a PrimeVue `Drawer` with the same `<AppMenu />`.
 - Sidebar, topbar and cards use `--p-content-background` + `--p-content-border-color`; page background is `--p-surface-50` / `--p-surface-950`.
 - Layout dimensions are CSS variables on `.layout-wrapper` (`--layout-sidebar-width`, `--layout-sidebar-collapsed-width`, `--layout-topbar-height`, `--layout-content-padding`); `--layout-sidebar-current` drives sidebar width, topbar `left` and content offset.
+- Page grids use `minmax(0, …fr)` columns, never bare `1fr`: a bare `1fr` can't shrink below its content (e.g. a Chart.js canvas sized at render), so expanding the sidebar would overflow the viewport with a horizontal scrollbar.
 - `AppMenu.vue`: PrimeVue `Menu` with the router `#item` slot. `Menu` renders a fragment root, so it's styled via a wrapper `<nav class="app-menu">` + `:deep()`. Active route uses `--p-highlight-*` and `aria-current="page"`.
 
 ### DatePicker Notes
