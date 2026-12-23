@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/mechevarria/bill-manager/compare/v1.2.2...v1.3.0) (2026-12-23)
+
+
+### Features
+
+* new flag for income to be either personal or shared ([6b62a39](https://github.com/mechevarria/bill-manager/commit/6b62a39a90032bfee1fe2ab9c1103c7d74c67a59))
+
 ## [1.2.2](https://github.com/mechevarria/bill-manager/compare/v1.2.1...v1.2.2) (2026-12-06)
 
 
