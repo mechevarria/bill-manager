@@ -113,10 +113,12 @@ Every page is built from PrimeVue `Card`s. The page title is the first Card's `#
 - Row hover + click-to-edit on DataTables: `row-hover`, `style="cursor: pointer"`, `@row-click="handler($event.data)"`. Delete button uses `@click.stop` to prevent row-click firing.
 
 ### New Bill Pre-population
-When creating a new bill (`BillsView`), `useDefaultsStore().load()` is called and the returned `defaults.incomes` / `defaults.expenses` are mapped into the bill's `incomes` / `expenses` arrays before `createBill()` is POSTed. Field mapping: `DefaultIncome → Income` (id=0, owner, description, amount, incomeDate=billDate, month, year, lastUpdated=billDate); `DefaultExpense → Expense` (id=0, name, amount, paid, hasDetails=false, expenseDate=billDate, month, year, lastUpdated=billDate, details=[]).
+When creating a new bill (`BillsView`), `useDefaultsStore().load()` is called and the returned `defaults.incomes` / `defaults.expenses` are mapped into the bill's `incomes` / `expenses` arrays before `createBill()` is POSTed. Field mapping: `DefaultIncome → Income` (id=0, owner, description, amount, type='shared', incomeDate=billDate, month, year, lastUpdated=billDate); `DefaultExpense → Expense` (id=0, name, amount, paid, hasDetails=false, expenseDate=billDate, month, year, lastUpdated=billDate, details=[]).
 
 ### Bill Edit Calculation
 Calculation in `BillEditView` is **imperative, not reactive**. `computeSummary()` runs on load (for existing bills) and when Calculate is clicked; `calculate()` pushes totals into `bill.value` and fills the inline **Summary** and **Calculations** cards (`summaryResult`). Editing the bill afterwards sets `calcStale`, which shows a warning `pi-refresh` icon in those card titles until Calculate runs again. There is no reactive `computed(summary)`.
+
+Income has a `type`: `'shared'` (default; DB column default backfills old rows) or `'personal'`. Only **shared** income sets the split ratio (`incomePercent1/2`) applied to shared expenses. **Personal** income (e.g. reimbursement for a personal work expense) adds to each owner's total (`owner1Income`, `totalIncome`, Summary card) but not to the ratio. Calculations card shows a "Shared income" row (with bar) and a "Personal income" row (no bar, like Personal expenses).
 
 ## Routes & Navigation (`src/router/index.ts`)
 | Path | Name | View |
