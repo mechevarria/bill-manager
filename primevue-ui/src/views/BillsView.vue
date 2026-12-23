@@ -148,6 +148,7 @@ async function confirmAddBill() {
         owner: di.owner,
         description: di.description,
         amount: di.amount,
+        type: 'shared',
         incomeDate: billDate,
         month,
         year,

@@ -33,11 +33,15 @@ export interface Expense {
   details: Detail[]
 }
 
+/** 'shared' income sets the expense-split ratio; 'personal' only adds to the owner's total. */
+export type IncomeType = 'shared' | 'personal'
+
 export interface Income {
   id: number
   owner: string
   description: string
   amount: number
+  type: IncomeType
   incomeDate: string
   month: string
   year: string

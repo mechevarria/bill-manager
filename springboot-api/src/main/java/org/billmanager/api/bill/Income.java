@@ -34,7 +34,13 @@ public class Income implements java.io.Serializable {
     private Date incomeDate;
     private String month;
     private String year;
-    
+
+    // 'shared' (counts toward the income ratio that splits shared expenses) or 'personal'
+    // (added to the owner's total only, e.g. a reimbursement for a personal expense).
+    // The column default backfills existing rows with 'shared' when Hibernate adds the column.
+    @Column(nullable = false, columnDefinition = "varchar(16) not null default 'shared'")
+    private String type = "shared";
+
     @UpdateTimestamp
     private Date lastUpdated;
 

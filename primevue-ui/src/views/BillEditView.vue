@@ -19,7 +19,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import { getBill, updateBill } from '@/services/billService'
 import { useDefaultsStore } from '@/stores/defaults'
 import { useNotify } from '@/composables/useNotify'
-import type { Bill, Detail, Expense, Income, Owner } from '@/types/api'
+import type { Bill, Detail, Expense, Income, IncomeType, Owner } from '@/types/api'
 import DetailsDialog from '@/components/DetailsDialog.vue'
 import { ownerColor, ownerHighlight, ownerRowStyle } from '@/utils/ownerColors'
 
@@ -77,8 +77,23 @@ function expenseRowStyle(expense: Expense) { return rowStyleForOwner(expense.pai
 
 const round = (n: number) => Math.round(n * 100) / 100
 
-function sumIncomeFor(name: string, incomes: Income[]): number {
-  return incomes.filter((i) => i.owner === name).reduce((acc, i) => acc + (i.amount ?? 0), 0)
+const incomeTypeOptions: { label: string; value: IncomeType }[] = [
+  { label: 'Shared', value: 'shared' },
+  { label: 'Personal', value: 'personal' },
+]
+
+// Only 'shared' and 'personal' are valid; anything else (missing on older data/API) becomes 'shared'.
+function normalizeIncomeTypes(b: Bill): Bill {
+  for (const i of b.incomes) {
+    if (i.type !== 'personal') i.type = 'shared'
+  }
+  return b
+}
+
+function sumIncomeFor(name: string, type: IncomeType, incomes: Income[]): number {
+  return incomes
+    .filter((i) => i.owner === name && i.type === type)
+    .reduce((acc, i) => acc + (i.amount ?? 0), 0)
 }
 
 // Sum personal portion for an owner from expenses with hasDetails. Side
@@ -102,6 +117,13 @@ function sumPaidBy(name: string, expenses: Expense[]): number {
 }
 
 interface Summary {
+  owner1SharedIncome: number
+  owner2SharedIncome: number
+  totalSharedIncome: number
+  owner1PersonalIncome: number
+  owner2PersonalIncome: number
+  totalPersonalIncome: number
+  /** Shared + personal income */
   owner1Income: number
   owner2Income: number
   totalIncome: number
@@ -146,8 +168,17 @@ function computeSummary(): Summary | null {
   const o1 = owner1.value
   const o2 = owner2.value
 
-  const owner1Income = sumIncomeFor(o1.name, b.incomes)
-  const owner2Income = sumIncomeFor(o2.name, b.incomes)
+  // Only shared income sets the split ratio; personal income just adds to each owner's total.
+  const owner1SharedIncome = sumIncomeFor(o1.name, 'shared', b.incomes)
+  const owner2SharedIncome = sumIncomeFor(o2.name, 'shared', b.incomes)
+  const totalSharedIncome = owner1SharedIncome + owner2SharedIncome
+
+  const owner1PersonalIncome = sumIncomeFor(o1.name, 'personal', b.incomes)
+  const owner2PersonalIncome = sumIncomeFor(o2.name, 'personal', b.incomes)
+  const totalPersonalIncome = owner1PersonalIncome + owner2PersonalIncome
+
+  const owner1Income = owner1SharedIncome + owner1PersonalIncome
+  const owner2Income = owner2SharedIncome + owner2PersonalIncome
   const totalIncome = owner1Income + owner2Income
 
   const owner1Personal = sumPersonalFor(o1.name, b.expenses)
@@ -157,8 +188,8 @@ function computeSummary(): Summary | null {
   const totalExpense = b.expenses.reduce((acc, e) => acc + (e.amount ?? 0), 0)
   const totalShared = totalExpense - totalPersonal
 
-  const p1 = totalIncome > 0 ? owner1Income / totalIncome : 0
-  const p2 = totalIncome > 0 ? owner2Income / totalIncome : 0
+  const p1 = totalSharedIncome > 0 ? owner1SharedIncome / totalSharedIncome : 0
+  const p2 = totalSharedIncome > 0 ? owner2SharedIncome / totalSharedIncome : 0
   const owner1Shared = p1 * totalShared
   const owner2Shared = p2 * totalShared
 
@@ -189,6 +220,12 @@ function computeSummary(): Summary | null {
   }
 
   return {
+    owner1SharedIncome,
+    owner2SharedIncome,
+    totalSharedIncome,
+    owner1PersonalIncome,
+    owner2PersonalIncome,
+    totalPersonalIncome,
     owner1Income,
     owner2Income,
     totalIncome,
@@ -227,7 +264,7 @@ async function load() {
   try {
     await defaultsStore.load()
     calculating = true
-    bill.value = await getBill(id)
+    bill.value = normalizeIncomeTypes(await getBill(id))
     if (!history.state?.isNew) {
       const s = computeSummary()
       if (s) summaryResult.value = s
@@ -250,6 +287,7 @@ function addIncome() {
     owner: owner1.value.name,
     description: '',
     amount: 0,
+    type: 'shared',
   } as unknown as Income)
   nextTick(() => document.getElementById('income-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
@@ -329,7 +367,7 @@ async function save() {
   if (!bill.value) return
   saving.value = true
   try {
-    const next = await updateBill(bill.value)
+    const next = normalizeIncomeTypes(await updateBill(bill.value))
     bill.value = next
     notify.success(`Saved ${next.month} ${next.year}`)
   } catch (e) {
@@ -480,16 +518,23 @@ function fmt(value: number | null | undefined): string {
             </thead>
             <tbody>
               <tr>
-                <th>Income</th>
+                <th>Shared income</th>
                 <td>
                   <div class="summary-bar">
                     <div v-tooltip.top="`${owner1?.label}: ${(summaryResult.incomePercent1 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent1 * 100) + '%', background: owner1Color }" />
                     <div v-tooltip.top="`${owner2?.label}: ${(summaryResult.incomePercent2 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent2 * 100) + '%', background: owner2Color }" />
                   </div>
                 </td>
-                <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Income) }}</td>
-                <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Income) }}</td>
-                <td>{{ fmt(summaryResult.totalIncome) }}</td>
+                <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1SharedIncome) }}</td>
+                <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2SharedIncome) }}</td>
+                <td>{{ fmt(summaryResult.totalSharedIncome) }}</td>
+              </tr>
+              <tr>
+                <th>Personal income</th>
+                <td></td>
+                <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1PersonalIncome) }}</td>
+                <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2PersonalIncome) }}</td>
+                <td>{{ fmt(summaryResult.totalPersonalIncome) }}</td>
               </tr>
               <tr>
                 <th>Paid (out of pocket)</th>
@@ -580,6 +625,11 @@ function fmt(value: number | null | undefined): string {
           <Column header="Description">
             <template #body="{ data }">
               <InputText v-model="data.description" fluid />
+            </template>
+          </Column>
+          <Column header="Type" style="width: 10rem">
+            <template #body="{ data }">
+              <Select v-model="data.type" :options="incomeTypeOptions" option-label="label" option-value="value" fluid />
             </template>
           </Column>
           <Column header="Amount" style="width: 12rem">
