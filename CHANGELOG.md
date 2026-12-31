@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/mechevarria/bill-manager/compare/v1.3.0...v1.4.0) (2026-12-31)
+
+
+### Features
+
+* make calculations more clear ([2b69196](https://github.com/mechevarria/bill-manager/commit/2b69196fa089e73ccce236ac64e387e05d105d9f))
+* run on the OpenJ9 docker image to reduce resource usage ([d40ae34](https://github.com/mechevarria/bill-manager/commit/d40ae34f39c557cb01e969b68bfbae78bf8371ee))
+
+
+### Bug Fixes
+
+* summary going beyond surrounding container ([f3db0f7](https://github.com/mechevarria/bill-manager/commit/f3db0f7fc73b66ddac97b72a73a2856da032ca7c))
+
 ## [1.3.0](https://github.com/mechevarria/bill-manager/compare/v1.2.2...v1.3.0) (2026-12-23)
 
 
