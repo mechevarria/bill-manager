@@ -56,7 +56,7 @@ Single project-wide semver, managed by release-please (`.github/workflows/releas
 
 ### Sizing Convention
 Never set `size="small"` (or `size: 'small'` in `*-button-props`) — components use Lara's default sizing, like the primevue.dev showcase.
-Every `DataTable` also has `striped-rows` (no `show-gridlines`). Owner-tinted rows override the stripe by design. The hand-built `.summary-grid` tables in `BillEditView` mirror a default striped DataTable using `--p-datatable-*` tokens.
+Every `DataTable` also has `striped-rows` (no `show-gridlines`). Owner-tinted rows override the stripe by design. The hand-built `.summary-grid` Calculations table in `BillEditView` mirrors a DataTable using `--p-datatable-*` tokens, without stripes because its groups and subtotal rules carry the structure.
 
 ### App Shell (`App.vue`)
 - Full-height desktop sidebar (`aside.layout-sidebar`): brand + caret collapse `Button` (`pi-angle-left`/`right`), then `<AppMenu />`. Collapsed = icons only (`.layout-collapsed`); hover expands it as an overlay.
@@ -116,9 +116,9 @@ Every page is built from PrimeVue `Card`s. The page title is the first Card's `#
 When creating a new bill (`BillsView`), `useDefaultsStore().load()` is called and the returned `defaults.incomes` / `defaults.expenses` are mapped into the bill's `incomes` / `expenses` arrays before `createBill()` is POSTed. Field mapping: `DefaultIncome → Income` (id=0, owner, description, amount, type='shared', incomeDate=billDate, month, year, lastUpdated=billDate); `DefaultExpense → Expense` (id=0, name, amount, paid, hasDetails=false, expenseDate=billDate, month, year, lastUpdated=billDate, details=[]).
 
 ### Bill Edit Calculation
-Calculation in `BillEditView` is **imperative, not reactive**. `computeSummary()` runs on load (for existing bills) and when Calculate is clicked; `calculate()` pushes totals into `bill.value` and fills the inline **Summary** and **Calculations** cards (`summaryResult`). Editing the bill afterwards sets `calcStale`, which shows a warning `pi-refresh` icon in those card titles until Calculate runs again. There is no reactive `computed(summary)`.
+Calculation in `BillEditView` is **imperative, not reactive**. `computeSummary()` runs on load (for existing bills) and when Calculate is clicked; `calculate()` pushes totals into `bill.value` and fills the inline **Calculations** card (`summaryResult`). Editing the bill afterwards sets `calcStale`, which shows a warning `pi-refresh` icon in that card title until Calculate runs again. There is no reactive `computed(summary)`.
 
-Income has a `type`: `'shared'` (default; DB column default backfills old rows) or `'personal'`. Only **shared** income sets the split ratio (`incomePercent1/2`) applied to shared expenses. **Personal** income (e.g. reimbursement for a personal work expense) adds to each owner's total (`owner1Income`, `totalIncome`, Summary card) but not to the ratio. Calculations card shows a "Shared income" row (with bar) and a "Personal income" row (no bar, like Personal expenses).
+Income has a `type`: `'shared'` (default; DB column default backfills old rows) or `'personal'`. Only **shared** income sets the split ratio (`incomePercent1/2`) applied to shared expenses. **Personal** income (e.g. reimbursement for a personal work expense) adds to each owner's total (`owner1Income`, `totalIncome`) but not to the ratio. The single Calculations card (there is no separate Summary card) shows the settlement `Message`, then a table that reads like a receipt: **Income** (shared + personal = total income; personal is always shown, even when zero), **Expenses** (split %, shared + personal = fair share − already paid = balance; the Total column shows bars instead of amounts for split, already paid (`paidBar`) and balance (`balanceBar`: payer already paid + green transfer = payer's fair share, rest = receiver's fair share); balance is labeled Owes / Gets back / Settled so meaning never relies on color alone), then **Net** (total income − fair share).
 
 ## Routes & Navigation (`src/router/index.ts`)
 | Path | Name | View |

@@ -46,27 +46,70 @@ const owner2Color = computed(() => ownerColor(owner2.value?.color))
 const owner1ColBg = computed(() => ownerHighlight(owner1.value?.color))
 const owner2ColBg = computed(() => ownerHighlight(owner2.value?.color))
 
-const balanceBarData = computed(() => {
+// Whole percents that always add up to 100
+const splitPercent = computed(() => {
   const s = summaryResult.value
-  if (!s) return null
-  const bal = Math.abs(s.owner1Owe)
-  const total = s.owner1Due + s.owner2Due
-  if (total === 0) return null
-  const owner1Receives = s.owner1Owe < 0
-  const w1 = (owner1Receives ? s.owner1Due : s.owner1Paid) / total
-  const wBal = bal / total
-  const w2 = (owner1Receives ? s.owner2Paid : s.owner2Due) / total
-  const receiverLabel = owner1Receives ? owner1.value?.label : owner2.value?.label
-  return {
-    w1,
-    wBal,
-    w2,
-    balColor: ownerColor('success'),
-    tip1: `${owner1.value?.label}: ${(w1 * 100).toFixed(0)}%`,
-    tipBal: `Transfer → ${receiverLabel}: ${(wBal * 100).toFixed(0)}%`,
-    tip2: `${owner2.value?.label}: ${(w2 * 100).toFixed(0)}%`,
-  }
+  if (!s || s.totalSharedIncome <= 0) return null
+  const first = Math.round(s.incomePercent1 * 100)
+  return { owner1: first, owner2: 100 - first }
 })
+
+interface BarSegment { width: number; color: string; tip: string }
+
+function toSegments(parts: { amount: number; color: string; label: string }[]): BarSegment[] {
+  const total = parts.reduce((acc, p) => acc + p.amount, 0)
+  if (total <= 0) return []
+  return parts
+    .filter((p) => p.amount > 0)
+    .map((p) => {
+      const width = (p.amount / total) * 100
+      return { width, color: p.color, tip: `${p.label}: ${fmt(p.amount)} (${width.toFixed(0)}%)` }
+    })
+}
+
+// Who actually paid the bills
+const paidBar = computed<BarSegment[]>(() => {
+  const s = summaryResult.value
+  if (!s) return []
+  return toSegments([
+    { amount: s.owner1Paid, color: owner1Color.value, label: `${owner1.value?.label} paid` },
+    { amount: s.owner2Paid, color: owner2Color.value, label: `${owner2.value?.label} paid` },
+  ])
+})
+
+// Payer's segment + transfer = payer's fair share; the rest is the receiver's fair share
+const balanceBar = computed<BarSegment[]>(() => {
+  const s = summaryResult.value
+  if (!s) return []
+  const owner1Owes = s.owner1Owe > 0
+  const label1 = owner1.value?.label
+  const label2 = owner2.value?.label
+  return toSegments([
+    {
+      amount: owner1Owes ? s.owner1Paid : s.owner1Due,
+      color: owner1Color.value,
+      label: `${label1} ${owner1Owes ? 'already paid' : 'fair share'}`,
+    },
+    {
+      amount: Math.abs(s.owner1Owe),
+      color: ownerColor('success'),
+      label: owner1Owes ? `${label1} pays ${label2}` : `${label2} pays ${label1}`,
+    },
+    {
+      amount: owner1Owes ? s.owner2Due : s.owner2Paid,
+      color: owner2Color.value,
+      label: `${label2} ${owner1Owes || s.owner1Owe === 0 ? 'fair share' : 'already paid'}`,
+    },
+  ])
+})
+
+const barLabel = (segments: BarSegment[]) => segments.map((b) => b.tip).join(', ')
+
+function balanceView(owe: number) {
+  if (owe > 0) return { label: 'Owes', amountClass: 'amount-negative' }
+  if (owe < 0) return { label: 'Gets back', amountClass: 'amount-positive' }
+  return { label: 'Settled', amountClass: 'amount-neutral' }
+}
 
 function rowStyleForOwner(ownerName: string): Record<string, string> {
   return ownerRowStyle(owners.value.find((o) => o.name === ownerName)?.color)
@@ -138,12 +181,8 @@ interface Summary {
   owner2Shared: number
   owner1Due: number
   owner2Due: number
-  duePercent1: number
-  duePercent2: number
   owner1Paid: number
   owner2Paid: number
-  paidPercent1: number
-  paidPercent2: number
   owner1Owe: number
   owner2Owe: number
   percentText: string
@@ -195,15 +234,9 @@ function computeSummary(): Summary | null {
 
   const owner1Due = owner1Personal + owner1Shared
   const owner2Due = owner2Personal + owner2Shared
-  const totalDue = owner1Due + owner2Due
-  const duePercent1 = totalDue > 0 ? owner1Due / totalDue : 0
-  const duePercent2 = totalDue > 0 ? owner2Due / totalDue : 0
 
   const owner1Paid = sumPaidBy(o1.name, b.expenses)
   const owner2Paid = sumPaidBy(o2.name, b.expenses)
-  const totalPaid = owner1Paid + owner2Paid
-  const paidPercent1 = totalPaid > 0 ? owner1Paid / totalPaid : 0
-  const paidPercent2 = totalPaid > 0 ? owner2Paid / totalPaid : 0
 
   const owner1Owe = round(owner1Personal + owner1Shared - owner1Paid)
   const owner2Owe = round(owner2Personal + owner2Shared - owner2Paid)
@@ -240,12 +273,8 @@ function computeSummary(): Summary | null {
     owner2Shared,
     owner1Due,
     owner2Due,
-    duePercent1,
-    duePercent2,
     owner1Paid,
     owner2Paid,
-    paidPercent1,
-    paidPercent2,
     owner1Owe,
     owner2Owe,
     percentText,
@@ -434,177 +463,138 @@ function fmt(value: number | null | undefined): string {
   </Card>
 
   <template v-if="bill">
-    <!-- Calculations row -->
-    <div class="calc-row">
-      <Card class="calc-summary mb-4">
-        <template #title>
-          <div class="flex items-center gap-2">
-            Summary
-            <i
-              v-if="calcStale"
-              v-tooltip.top="'Bill changed — click Calculate to refresh'"
-              class="pi pi-refresh stale-icon"
-            />
-          </div>
-        </template>
-        <template #content>
-          <div v-if="!summaryResult" class="empty-state">
-            <i class="pi pi-chart-bar" />
-            <div class="empty-state-title">No summary yet</div>
-            <div>Click <b>Calculate</b> in the toolbar to run.</div>
-          </div>
-          <template v-else>
-            <Message severity="secondary" icon="pi pi-arrow-right-arrow-left" :closable="false" class="mb-4">{{ summaryResult.settlement }}</Message>
-            <div class="summary-scroll">
-              <table class="summary-grid">
-                <thead>
-                  <tr>
-                    <th></th>
-                    <th :style="{ background: owner1ColBg }">{{ owner1?.label }}</th>
-                    <th :style="{ background: owner2ColBg }">{{ owner2?.label }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th>Income</th>
-                    <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Income) }}</td>
-                    <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Income) }}</td>
-                  </tr>
-                  <tr>
-                    <th>Expenses</th>
-                    <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Due) }}</td>
-                    <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Due) }}</td>
-                  </tr>
-                  <tr>
-                    <th>Net</th>
-                    <td :style="{ background: owner1ColBg }" :class="summaryResult.owner1Income - summaryResult.owner1Due >= 0 ? 'amount-positive' : 'amount-negative'">
-                      {{ fmt(summaryResult.owner1Income - summaryResult.owner1Due) }}
-                    </td>
-                    <td :style="{ background: owner2ColBg }" :class="summaryResult.owner2Income - summaryResult.owner2Due >= 0 ? 'amount-positive' : 'amount-negative'">
-                      {{ fmt(summaryResult.owner2Income - summaryResult.owner2Due) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </template>
-      </Card>
-
-      <Card class="calc-details mb-4">
-        <template #title>
-          <div class="flex items-center gap-2">
-            Calculations
-            <i
-              v-if="calcStale"
-              v-tooltip.top="'Bill changed — click Calculate to refresh'"
-              class="pi pi-refresh stale-icon"
-            />
-          </div>
-        </template>
-        <template #content>
-          <div v-if="!summaryResult" class="empty-state">
-            <i class="pi pi-calculator" />
-            <div class="empty-state-title">No calculations yet</div>
-            <div>Click <b>Calculate</b> in the toolbar to run.</div>
-          </div>
-          <div v-else class="summary-scroll">
+    <!-- Calculations -->
+    <Card class="mb-4">
+      <template #title>
+        <div class="flex items-center gap-2">
+          Calculations
+          <i
+            v-if="calcStale"
+            v-tooltip.top="'Bill changed — click Calculate to refresh'"
+            class="pi pi-refresh stale-icon"
+          />
+        </div>
+      </template>
+      <template #content>
+        <div v-if="!summaryResult" class="empty-state">
+          <i class="pi pi-calculator" />
+          <div class="empty-state-title">No calculations yet</div>
+          <div>Click <b>Calculate</b> in the toolbar to run.</div>
+        </div>
+        <template v-else>
+          <Message severity="secondary" icon="pi pi-arrow-right-arrow-left" :closable="false" class="mb-4">{{ summaryResult.settlement }}</Message>
+          <div class="summary-scroll">
             <table class="summary-grid">
               <thead>
                 <tr>
                   <th></th>
-                  <th class="bar-col"></th>
-                  <th :style="{ background: owner1ColBg }">{{ owner1?.label }}</th>
-                  <th :style="{ background: owner2ColBg }">{{ owner2?.label }}</th>
-                  <th>Total</th>
+                  <th scope="col" :style="{ background: owner1ColBg }">{{ owner1?.label }}</th>
+                  <th scope="col" :style="{ background: owner2ColBg }">{{ owner2?.label }}</th>
+                  <th scope="col">Total</th>
                 </tr>
               </thead>
               <tbody>
+                <tr class="calc-group">
+                  <th scope="rowgroup">Income</th>
+                  <td :style="{ background: owner1ColBg }"></td>
+                  <td :style="{ background: owner2ColBg }"></td>
+                  <td></td>
+                </tr>
                 <tr>
-                  <th>Shared income</th>
-                  <td>
-                    <div class="summary-bar">
-                      <div v-tooltip.top="`${owner1?.label}: ${(summaryResult.incomePercent1 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent1 * 100) + '%', background: owner1Color }" />
-                      <div v-tooltip.top="`${owner2?.label}: ${(summaryResult.incomePercent2 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent2 * 100) + '%', background: owner2Color }" />
-                    </div>
-                  </td>
+                  <th scope="row"><span class="calc-op"></span>Shared income</th>
                   <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1SharedIncome) }}</td>
                   <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2SharedIncome) }}</td>
                   <td>{{ fmt(summaryResult.totalSharedIncome) }}</td>
                 </tr>
                 <tr>
-                  <th>Personal income</th>
-                  <td></td>
+                  <th scope="row"><span class="calc-op">+</span>Personal income</th>
                   <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1PersonalIncome) }}</td>
                   <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2PersonalIncome) }}</td>
                   <td>{{ fmt(summaryResult.totalPersonalIncome) }}</td>
                 </tr>
-                <tr>
-                  <th>Paid (out of pocket)</th>
-                  <td>
-                    <div class="summary-bar">
-                      <div v-tooltip.top="`${owner1?.label}: ${(summaryResult.paidPercent1 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.paidPercent1 * 100) + '%', background: owner1Color }" />
-                      <div v-tooltip.top="`${owner2?.label}: ${(summaryResult.paidPercent2 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.paidPercent2 * 100) + '%', background: owner2Color }" />
-                    </div>
-                  </td>
-                  <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Paid) }}</td>
-                  <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Paid) }}</td>
-                  <td>{{ fmt(summaryResult.owner1Paid + summaryResult.owner2Paid) }}</td>
+                <tr class="calc-subtotal">
+                  <th scope="row"><span class="calc-op">=</span>Total income</th>
+                  <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Income) }}</td>
+                  <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Income) }}</td>
+                  <td>{{ fmt(summaryResult.totalIncome) }}</td>
+                </tr>
+              </tbody>
+              <tbody>
+                <tr class="calc-group">
+                  <th scope="rowgroup">Expenses</th>
+                  <td :style="{ background: owner1ColBg }"></td>
+                  <td :style="{ background: owner2ColBg }"></td>
+                  <td></td>
                 </tr>
                 <tr>
-                  <th>Shared expenses</th>
+                  <th scope="row"><span class="calc-op"></span>Split by shared income</th>
+                  <td :style="{ background: owner1ColBg }">{{ splitPercent ? `${splitPercent.owner1}%` : '—' }}</td>
+                  <td :style="{ background: owner2ColBg }">{{ splitPercent ? `${splitPercent.owner2}%` : '—' }}</td>
                   <td>
-                    <div class="summary-bar">
-                      <div v-tooltip.top="`${owner1?.label}: ${(summaryResult.incomePercent1 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent1 * 100) + '%', background: owner1Color }" />
-                      <div v-tooltip.top="`${owner2?.label}: ${(summaryResult.incomePercent2 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.incomePercent2 * 100) + '%', background: owner2Color }" />
+                    <div v-if="splitPercent" class="summary-bar" aria-hidden="true">
+                      <div :style="{ width: splitPercent.owner1 + '%', background: owner1Color }" />
+                      <div :style="{ width: splitPercent.owner2 + '%', background: owner2Color }" />
                     </div>
                   </td>
+                </tr>
+                <tr>
+                  <th scope="row"><span class="calc-op"></span>Shared expenses</th>
                   <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Shared) }}</td>
                   <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Shared) }}</td>
                   <td>{{ fmt(summaryResult.totalShared) }}</td>
                 </tr>
                 <tr>
-                  <th>Personal expenses</th>
-                  <td></td>
+                  <th scope="row"><span class="calc-op">+</span>Personal expenses</th>
                   <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Personal) }}</td>
                   <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Personal) }}</td>
                   <td>{{ fmt(summaryResult.totalPersonal) }}</td>
                 </tr>
-                <tr>
-                  <th>Shared + Personal</th>
-                  <td>
-                    <div class="summary-bar">
-                      <div v-tooltip.top="`${owner1?.label}: ${(summaryResult.duePercent1 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.duePercent1 * 100) + '%', background: owner1Color }" />
-                      <div v-tooltip.top="`${owner2?.label}: ${(summaryResult.duePercent2 * 100).toFixed(0)}%`" :style="{ width: (summaryResult.duePercent2 * 100) + '%', background: owner2Color }" />
-                    </div>
-                  </td>
+                <tr class="calc-subtotal">
+                  <th scope="row"><span class="calc-op">=</span>Fair share</th>
                   <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Due) }}</td>
                   <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Due) }}</td>
-                  <td></td>
+                  <td>{{ fmt(summaryResult.owner1Due + summaryResult.owner2Due) }}</td>
                 </tr>
                 <tr>
-                  <th>Balance</th>
+                  <th scope="row"><span class="calc-op">−</span>Already paid</th>
+                  <td :style="{ background: owner1ColBg }">{{ fmt(summaryResult.owner1Paid) }}</td>
+                  <td :style="{ background: owner2ColBg }">{{ fmt(summaryResult.owner2Paid) }}</td>
                   <td>
-                    <div v-if="balanceBarData" class="summary-bar">
-                      <div v-tooltip.top="balanceBarData.tip1" :style="{ width: (balanceBarData.w1 * 100) + '%', background: owner1Color }" />
-                      <div v-tooltip.top="balanceBarData.tipBal" :style="{ width: (balanceBarData.wBal * 100) + '%', background: balanceBarData.balColor }" />
-                      <div v-tooltip.top="balanceBarData.tip2" :style="{ width: (balanceBarData.w2 * 100) + '%', background: owner2Color }" />
+                    <div v-if="paidBar.length" class="summary-bar" role="img" :aria-label="barLabel(paidBar)">
+                      <div v-for="b in paidBar" :key="b.tip" v-tooltip.top="b.tip" :style="{ width: b.width + '%', background: b.color }" />
                     </div>
                   </td>
-                  <td :style="{ background: owner1ColBg }" :class="{ 'amount-positive': summaryResult.owner1Owe < 0, 'amount-negative': summaryResult.owner1Owe > 0 }">
-                    {{ fmt(Math.abs(summaryResult.owner1Owe)) }}
+                </tr>
+                <tr class="calc-balance">
+                  <th scope="row"><span class="calc-op">=</span>Balance</th>
+                  <td :style="{ background: owner1ColBg }">
+                    <div class="text-muted-color">{{ balanceView(summaryResult.owner1Owe).label }}</div>
+                    <div :class="balanceView(summaryResult.owner1Owe).amountClass">{{ fmt(Math.abs(summaryResult.owner1Owe)) }}</div>
                   </td>
-                  <td :style="{ background: owner2ColBg }" :class="{ 'amount-positive': summaryResult.owner2Owe < 0, 'amount-negative': summaryResult.owner2Owe > 0 }">
-                    {{ fmt(Math.abs(summaryResult.owner2Owe)) }}
+                  <td :style="{ background: owner2ColBg }">
+                    <div class="text-muted-color">{{ balanceView(summaryResult.owner2Owe).label }}</div>
+                    <div :class="balanceView(summaryResult.owner2Owe).amountClass">{{ fmt(Math.abs(summaryResult.owner2Owe)) }}</div>
                   </td>
-                  <td></td>
+                  <td>
+                    <div v-if="balanceBar.length" class="summary-bar" role="img" :aria-label="barLabel(balanceBar)">
+                      <div v-for="b in balanceBar" :key="b.tip" v-tooltip.top="b.tip" :style="{ width: b.width + '%', background: b.color }" />
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+              <tbody>
+                <tr>
+                  <th scope="row"><span class="calc-op"></span>Net after fair share</th>
+                  <td :style="{ background: owner1ColBg }" :class="summaryResult.owner1Income - summaryResult.owner1Due >= 0 ? 'amount-positive' : 'amount-negative'">{{ fmt(summaryResult.owner1Income - summaryResult.owner1Due) }}</td>
+                  <td :style="{ background: owner2ColBg }" :class="summaryResult.owner2Income - summaryResult.owner2Due >= 0 ? 'amount-positive' : 'amount-negative'">{{ fmt(summaryResult.owner2Income - summaryResult.owner2Due) }}</td>
+                  <td>{{ fmt(summaryResult.totalIncome - summaryResult.owner1Due - summaryResult.owner2Due) }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </template>
-      </Card>
-    </div>
+      </template>
+    </Card>
 
     <!-- Income -->
     <Card id="income-section" class="mb-4">
@@ -715,22 +705,6 @@ function fmt(value: number | null | undefined): string {
 </template>
 
 <style scoped>
-/* Wraps on available width (not viewport), so it adapts when the sidebar expands */
-.calc-row {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 1rem;
-}
-.calc-summary,
-.calc-details {
-  min-width: 0;
-}
-.calc-summary {
-  flex: 1 1 22rem;
-}
-.calc-details {
-  flex: 3 1 40rem;
-}
 /* Fallback for narrow phones: scroll inside the card instead of overflowing it */
 .summary-scroll {
   overflow-x: auto;
@@ -738,17 +712,15 @@ function fmt(value: number | null | undefined): string {
 .summary-grid {
   width: 100%;
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
-/* Mirrors a striped DataTable, using its theme tokens */
+/* Mirrors a DataTable using its theme tokens. Reads like a receipt: groups and rules carry the structure, so no stripes */
 .summary-grid th,
 .summary-grid td {
   padding: var(--p-datatable-body-cell-padding);
   text-align: right;
   white-space: nowrap;
   border-bottom: 1px solid var(--p-datatable-body-cell-border-color);
-}
-.summary-grid tbody tr:nth-child(even) {
-  background: var(--p-datatable-row-striped-background);
 }
 .summary-grid thead th {
   background: var(--p-datatable-header-cell-background);
@@ -765,8 +737,25 @@ function fmt(value: number | null | undefined): string {
   font-weight: var(--p-typography-font-weight);
   color: var(--p-text-muted-color);
 }
-.bar-col {
-  width: 6rem;
+.summary-grid .calc-group th {
+  color: var(--p-text-color);
+  font-weight: var(--p-datatable-column-title-font-weight);
+}
+.calc-op {
+  display: inline-block;
+  width: 1.25rem;
+}
+.summary-grid .calc-subtotal > *,
+.summary-grid .calc-balance > * {
+  color: var(--p-text-color);
+  font-weight: var(--p-datatable-column-title-font-weight);
+}
+/* Collapsed borders of equal width: the row above wins, so color its bottom edge */
+.summary-grid tr:has(+ .calc-subtotal) > * {
+  border-bottom-color: var(--p-text-muted-color);
+}
+.summary-grid .calc-balance > * {
+  border-top: 2px solid var(--p-text-muted-color);
 }
 .summary-bar {
   display: flex;
