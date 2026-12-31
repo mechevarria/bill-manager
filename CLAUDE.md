@@ -19,7 +19,7 @@ bill-manager/
 ## Docker / Deployment
 
 Target host: QNAP TS-462A (Celeron N5095, 4 GB RAM). Keep the stack lean.
-- **API** (`springboot-api/Dockerfile`): multi-stage, `eclipse-temurin:25-jre-alpine`, non-root `app` user, flags `-Xmx512m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+UseCompactObjectHeaders`. `.dockerignore` excludes `target/`.
+- **API** (`springboot-api/Dockerfile`): multi-stage (build on `eclipse-temurin:25-jdk-alpine`, run on `ibm-semeru-runtimes:open-25-jre-noble`, i.e. OpenJ9), non-root `app` user, flags `-Xmx512m -Xtune:virtualized`. OpenJ9 silently ignores HotSpot `-XX` tuning flags. The image has `curl` but no `wget` (compose healthcheck uses `curl`). `.dockerignore` excludes `target/`.
 - **API has no host port** — QNAP QTS owns 8080. nginx (`primevue-ui/default.conf`) proxies `/api/` → `springboot:8080` on `app-net`. Local dev runs the API via `mvnw` (needs JDK 25), not Docker.
 - **MySQL**: `mysql:8.4` with `--performance-schema=OFF --innodb-buffer-pool-size=128M`; port 3306 is still published (kept for local dev).
 - **Logging**: shared `x-logging: &default-logging` anchor (json-file, 2 × 10 MB), referenced with `logging: *default-logging`.
