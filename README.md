@@ -61,14 +61,9 @@ Rerun `./docker-build.sh` after code changes to rebuild the images.
 
 The stack is tuned to run on a small NAS (target: QNAP TS-462A, Intel Celeron N5095, 4 GB RAM):
 
-* **API image:** a Java 25 JRE (Alpine) with Serial GC, a 512 MB max heap, compact object headers, and C1-only JIT (`-XX:TieredStopAtLevel=1`) for lower CPU and memory use. It runs as a non-root `app` user, and `springboot-api/.dockerignore` keeps `target/` out of the build context.
+* **API image:** a Java 25 IBM Semeru JRE (Eclipse OpenJ9, Ubuntu-based) with a 512 MB max heap and `-Xtune:virtualized` for lower CPU and memory use. OpenJ9 ignores most HotSpot `-XX` tuning flags. It runs as a non-root `app` user, and `springboot-api/.dockerignore` keeps `target/` out of the build context.
 * **MySQL:** the official `mysql:8.4` LTS image, started with `--performance-schema=OFF` and `--innodb-buffer-pool-size=128M`, which saves roughly 300–400 MB compared with the defaults.
 * **Logs:** every service uses the `json-file` driver capped at 2 × 10 MB, defined once as the `x-logging` anchor in `docker-compose.yaml`.
-
-### Deploying on a QNAP NAS
-
-* Start the stack from a shell in the repo folder with `./docker-up.sh`. If you create the app through Container Station's web UI instead, it copies the compose file into its own folder. Relative paths (`./mysql-data`) and `.env` then resolve there, which gives you an empty database and no license key. Use absolute paths in that case.
-* Moving from the old `mysql/mysql-server` image to `mysql:8.4` upgrades the data files in place on first start, and the upgrade can't be undone. Take a fresh `./mysql/db-backup.sh` before switching. The upgrade also changes the owner of `mysql-data/` from user 27 to user 999.
 
 ## Local development
 
@@ -135,23 +130,6 @@ The `/search` endpoint uses MySQL boolean-mode `MATCH ... AGAINST`. MySQL's defa
 
 Credit-card CSV parsing happens in the API at `POST /detail/parse`, using Apache Commons CSV (which handles RFC 4180 quoted fields with embedded newlines). The UI uploads the file as multipart; no parsing logic runs in the browser.
 
-## Frontend architecture
-
-The UI is built on PrimeVue 5 with the **Lara** theme from `@primeuix/themes`, set up the way the official [`vite-quickstart`](https://github.com/primefaces/primevue-examples/tree/main/vite-quickstart) example does it. The goal is to use the theme and its components as they are, with as little custom CSS as possible.
-
-* **Theme:** `definePreset(Lara, { semantic: { primary: palette('{cyan}') } })` in `src/main.ts`. Everything else is Lara's defaults, including table headers, striped rows, and spacing.
-* **Dark mode:** the `.app-dark` class on `<html>` (PrimeVue `darkModeSelector`), toggled from the top bar and remembered in `localStorage`. Lara's colors use CSS `light-dark()`, so both modes come from the same tokens.
-* **No hardcoded colors or sizes:** components use only `--p-*` theme variables, such as `--p-text-color`, `--p-content-background`, `--p-highlight-*`, `--p-typography-*` and `--p-<palette>-<shade>`. There are no hex or rgb literals anywhere in `src/`.
-* **Owner colors:** `src/utils/ownerColors.ts` maps each owner's color name to a theme palette, using the same rules Lara uses for its primary color. Solid colors (bars, swatches) use the `500` shade in light mode and `400` in dark mode. Row and column backgrounds use the solid `50` shade in light mode and `400` at 16% opacity in dark mode.
-* **Charts:** Chart.js can't read `light-dark()` values, so `ChartView` resolves theme variables to concrete colors before passing them to the charts.
-* **App shell (`App.vue`):**
-  * **Desktop:** a full-height sidebar with the brand and a caret toggle that collapses it to icons. Hovering over the collapsed sidebar expands it temporarily.
-  * **Mobile:** below 992px, the sidebar is replaced by a PrimeVue `Drawer` opened from the top bar.
-  * **Navigation:** `components/AppMenu.vue`, a PrimeVue `Menu` with router links, shared by the sidebar and the Drawer.
-  * **Layout values:** sizes are CSS variables on `.layout-wrapper`.
-* **Pages:** stacked PrimeVue `Card`s. Each Card's `#title` provides the heading, so title typography and padding come from the theme. Actions live in a `Toolbar` in the first Card. All `DataTable`s use `size="small"` and `striped-rows`.
-* **Icons:** PrimeIcons only.
-
 ## Database backup and restore
 
 These scripts need the `mysql` container to be running (`./mysql-up.sh` or `./docker-up.sh`). Run them from the repo root.
@@ -173,33 +151,3 @@ These scripts need the `mysql` container to be running (`./mysql-up.sh` or `./do
   ```bash
   ./mysql/db-migration.sh
   ```
-
-## Versioning & releases
-
-The whole project shares one [semantic version](https://semver.org/), managed automatically by [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`).
-
-### Commit messages
-
-Commits to `master` must follow [Conventional Commits](https://www.conventionalcommits.org/). The prefix decides the version bump:
-
-| Commit prefix | Example | Bump |
-|---|---|---|
-| `fix:` | `fix: correct owner balance rounding` | Patch (1.0.0 → 1.0.1) |
-| `feat:` | `feat: add CSV export` | Minor (1.0.0 → 1.1.0) |
-| `feat!:` or a `BREAKING CHANGE:` footer | `feat!: change bill API shape` | Major (1.0.0 → 2.0.0) |
-| `chore:`, `docs:`, `refactor:`, `test:` | `docs: update readme` | No release |
-
-### Release flow
-
-1. Push commits to `master`.
-2. release-please opens a **Release PR** (or updates the open one) with the next version and the `CHANGELOG.md` entries.
-3. Merge the Release PR when you're ready to release. That creates the `vX.Y.Z` git tag and a GitHub Release, and bumps the version in:
-   * `.release-please-manifest.json`
-   * `springboot-api/pom.xml` (the `<version>` line marked `x-release-please-version`)
-   * `primevue-ui/package.json` and `primevue-ui/package-lock.json`
-
-Don't edit these versions by hand.
-
-### One-time GitHub setup
-
-In the repository's **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Without it, the workflow can't open the Release PR.
